@@ -57,6 +57,7 @@ enum ldns_enum_algorithm
         LDNS_ECDSAP384SHA384    = 14,  /* RFC 6605 */
 	LDNS_ED25519		= 15,  /* RFC 8080 */
 	LDNS_ED448		= 16,  /* RFC 8080 */
+	LDNS_MLDSA44		= 18,  /* draft-westerbaan-dnssec-mldsa */
         LDNS_INDIRECT           = 252,
         LDNS_PRIVATEDNS         = 253,
         LDNS_PRIVATEOID         = 254
@@ -100,6 +101,9 @@ enum ldns_enum_signing_algorithm
 #if LDNS_BUILD_CONFIG_USE_ED448
 	LDNS_SIGN_ED448		 = LDNS_ED448,
 #endif /* LDNS_BUILD_CONFIG_USE_ED448 */
+#if LDNS_BUILD_CONFIG_USE_ML_DSA
+	LDNS_SIGN_MLDSA44	 = LDNS_MLDSA44,
+#endif /* LDNS_BUILD_CONFIG_USE_ML_DSA */
 	LDNS_SIGN_HMACMD5	 = 157,	/* not official! This type is for TSIG, not DNSSEC */
 	LDNS_SIGN_HMACSHA1	 = 158,	/* not official! This type is for TSIG, not DNSSEC */
 	LDNS_SIGN_HMACSHA256 = 159,  /* ditto */

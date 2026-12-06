@@ -23,6 +23,10 @@
 #ifdef USE_DSA
 #include <openssl/dsa.h>
 #endif
+#ifdef USE_ML_DSA
+#include <openssl/core_names.h>
+#include <openssl/params.h>
+#endif
 #if defined(HAVE_OPENSSL_ENGINE_H) && !defined(OPENSSL_NO_ENGINE)
 #include <openssl/engine.h>
 #else
@@ -52,6 +56,9 @@ ldns_lookup_table ldns_signing_algorithms[] = {
 #endif
 #ifdef USE_ED448
 	{ LDNS_SIGN_ED448, "ED448" },
+#endif
+#ifdef USE_ML_DSA
+	{ LDNS_SIGN_MLDSA44, "MLDSA44" },
 #endif
 #ifdef USE_DSA
         { LDNS_SIGN_DSA, "DSA" },
@@ -413,6 +420,56 @@ ldns_key_new_frm_fp_ed448_l(FILE* fp, int* line_nr)
 }
 #endif
 
+#ifdef USE_ML_DSA
+/** turn a 32 byte ML-DSA-44 seed into an EVP_PKEY (with the public key) */
+static EVP_PKEY*
+ldns_mldsa44_priv_raw(uint8_t* seed, size_t seedlen)
+{
+	EVP_PKEY_CTX* ctx;
+	EVP_PKEY* evp_key = NULL;
+	OSSL_PARAM params[2];
+
+	if(seedlen != LDNS_MLDSA44_SEED_SIZE)
+		return NULL;
+	params[0] = OSSL_PARAM_construct_octet_string(
+		OSSL_PKEY_PARAM_ML_DSA_SEED, seed, seedlen);
+	params[1] = OSSL_PARAM_construct_end();
+
+	ctx = EVP_PKEY_CTX_new_from_name(NULL, "ML-DSA-44", NULL);
+	if(!ctx)
+		return NULL;
+	/* the key pair is expanded from the seed, as in FIPS 204 KeyGen */
+	if(EVP_PKEY_fromdata_init(ctx) <= 0 ||
+	   EVP_PKEY_fromdata(ctx, &evp_key, EVP_PKEY_KEYPAIR, params) <= 0) {
+		EVP_PKEY_free(evp_key);
+		evp_key = NULL;
+	}
+	EVP_PKEY_CTX_free(ctx);
+	return evp_key;
+}
+
+/** read ML-DSA-44 private key (the seed) */
+static EVP_PKEY*
+ldns_key_new_frm_fp_mldsa44_l(FILE* fp, int* line_nr)
+{
+	char token[16384];
+	ldns_rdf* b64rdf = NULL;
+	EVP_PKEY* evp_key;
+	if (ldns_fget_keyword_data_l(fp, "PrivateKey", ": ", token, "\n",
+		sizeof(token), line_nr) == -1)
+		return NULL;
+	if(ldns_str2rdf_b64(&b64rdf, token) != LDNS_STATUS_OK)
+		return NULL;
+
+	evp_key = ldns_mldsa44_priv_raw(ldns_rdf_data(b64rdf),
+		ldns_rdf_size(b64rdf));
+	OPENSSL_cleanse(ldns_rdf_data(b64rdf), ldns_rdf_size(b64rdf));
+	OPENSSL_cleanse(token, sizeof(token));
+	ldns_rdf_deep_free(b64rdf);
+	return evp_key;
+}
+#endif /* USE_ML_DSA */
+
 ldns_status
 ldns_key_new_frm_fp_l(ldns_key **key, FILE *fp, int *line_nr)
 {
@@ -576,6 +633,17 @@ ldns_key_new_frm_fp_l(ldns_key **key, FILE *fp, int *line_nr)
 # endif
 #endif
         }
+	if (strncmp(d, "18 MLDSA44", 3) == 0) {
+#ifdef USE_ML_DSA
+                alg = LDNS_SIGN_MLDSA44;
+#else
+# ifdef STDERR_MSGS
+		fprintf(stderr, "Warning: ML-DSA-44 not compiled into this ");
+		fprintf(stderr, "version of ldns, use --enable-ml-dsa ");
+		fprintf(stderr, "(needs OpenSSL >= 3.5)\n");
+# endif
+#endif
+        }
 	if (strncmp(d, "157 HMAC-MD5", 4) == 0) {
 		alg = LDNS_SIGN_HMACMD5;
 	}
@@ -702,6 +770,19 @@ ldns_key_new_frm_fp_l(ldns_key **key, FILE *fp, int *line_nr)
                         ldns_key_set_algorithm(k, alg);
                         ldns_key_set_evp_key(k,
                                 ldns_key_new_frm_fp_ed448_l(fp, line_nr));
+#ifndef S_SPLINT_S
+			if(!k->_key.key) {
+				ldns_key_free(k);
+				return LDNS_STATUS_ERR;
+			}
+#endif /* splint */
+			break;
+#endif
+#ifdef USE_ML_DSA
+		case LDNS_SIGN_MLDSA44:
+			ldns_key_set_algorithm(k, alg);
+			ldns_key_set_evp_key(k,
+				ldns_key_new_frm_fp_mldsa44_l(fp, line_nr));
 #ifndef S_SPLINT_S
 			if(!k->_key.key) {
 				ldns_key_free(k);
@@ -1314,6 +1395,31 @@ ldns_key_new_frm_algorithm(ldns_signing_algorithm alg, uint16_t size)
 #endif
 			break;
 #endif /* ED448 */
+#ifdef USE_ML_DSA
+		case LDNS_SIGN_MLDSA44:
+#ifdef HAVE_EVP_PKEY_KEYGEN
+			/* ML-DSA is a provider-only key type: fetch it
+			 * by name, there is no legacy NID based method */
+			ctx = EVP_PKEY_CTX_new_from_name(NULL, "ML-DSA-44",
+				NULL);
+			if(!ctx) {
+				ldns_key_free(k);
+				return NULL;
+			}
+			if(EVP_PKEY_keygen_init(ctx) <= 0) {
+				ldns_key_free(k);
+				EVP_PKEY_CTX_free(ctx);
+				return NULL;
+			}
+			if (EVP_PKEY_keygen(ctx, &k->_key.key) <= 0) {
+				ldns_key_free(k);
+				EVP_PKEY_CTX_free(ctx);
+				return NULL;
+			}
+			EVP_PKEY_CTX_free(ctx);
+#endif
+			break;
+#endif /* ML_DSA */
 	}
 	ldns_key_set_algorithm(k, alg);
 	return k;
@@ -1798,6 +1904,25 @@ ldns_key_ed4482bin(unsigned char* data, EVP_PKEY* k, uint16_t* size)
 	return true;
 }
 #endif /* USE_ED448 */
+
+#ifdef USE_ML_DSA
+/* data pointer must be large enough (LDNS_MAX_KEYLEN) */
+static bool
+ldns_key_mldsa442bin(unsigned char* data, EVP_PKEY* k, uint16_t* size)
+{
+	size_t len = LDNS_MAX_KEYLEN;
+	/* the DNSKEY public key field is the raw FIPS 204 public key,
+	 * there is no ASN.1 wrapper to strip */
+	if(!k || !EVP_PKEY_is_a(k, "ML-DSA-44"))
+		return false;
+	if(EVP_PKEY_get_raw_public_key(k, data, &len) != 1)
+		return false;
+	if(len != LDNS_MLDSA44_PUBKEY_SIZE)
+		return false;
+	*size = (uint16_t)len;
+	return true;
+}
+#endif /* USE_ML_DSA */
 #endif /* splint */
 #endif /* HAVE_SSL */
 
@@ -2018,6 +2143,23 @@ ldns_key2rr(const ldns_key *k)
 			internal_data = 1;
 			break;
 #endif
+#ifdef USE_ML_DSA
+		case LDNS_SIGN_MLDSA44:
+			ldns_rr_push_rdf(pubkey, ldns_native2rdf_int8(
+				LDNS_RDF_TYPE_ALG, ldns_key_algorithm(k)));
+			bin = LDNS_XMALLOC(unsigned char, LDNS_MAX_KEYLEN);
+			if (!bin) {
+				ldns_rr_free(pubkey);
+				return NULL;
+			}
+			if (!ldns_key_mldsa442bin(bin, k->_key.key, &size)) {
+				LDNS_FREE(bin);
+				ldns_rr_free(pubkey);
+				return NULL;
+			}
+			internal_data = 1;
+			break;
+#endif
 		case LDNS_SIGN_HMACMD5:
 		case LDNS_SIGN_HMACSHA1:
 		case LDNS_SIGN_HMACSHA224:
@@ -2180,6 +2322,9 @@ ldns_signing_algorithm ldns_get_signing_algorithm_by_name(const char* name)
                 {LDNS_SIGN_RSASHA1_NSEC3, "RSASHA1_NSEC3" },
 #ifdef USE_GOST
                 {LDNS_SIGN_ECC_GOST, "GOST"},
+#endif
+#ifdef USE_ML_DSA
+                {LDNS_SIGN_MLDSA44, "ML-DSA-44"},
 #endif
                 /* compat with possible output */
                 {LDNS_DH, "DH"},

@@ -1943,6 +1943,38 @@ ldns_verify_rrsig_ed448_raw(unsigned char* sig, size_t siglen,
 }
 #endif /* USE_ED448 */
 
+#ifdef USE_ML_DSA
+EVP_PKEY*
+ldns_mldsa442pkey_raw(const unsigned char* key, size_t keylen)
+{
+	EVP_PKEY *evp_key;
+	if(!key || keylen != LDNS_MLDSA44_PUBKEY_SIZE)
+		return NULL; 
+	evp_key = EVP_PKEY_new_raw_public_key_ex(NULL, "ML-DSA-44", NULL,
+		key, keylen);
+	return evp_key;
+}
+
+static ldns_status
+ldns_verify_rrsig_mldsa44_raw(unsigned char* sig, size_t siglen,
+	ldns_buffer* rrset, unsigned char* key, size_t keylen)
+{
+	EVP_PKEY *evp_key;
+	ldns_status result;
+
+	if(siglen != LDNS_MLDSA44_SIG_SIZE) {
+		return LDNS_STATUS_CRYPTO_BOGUS;
+	}
+	evp_key = ldns_mldsa442pkey_raw(key, keylen);
+	if(!evp_key) {
+		return LDNS_STATUS_CRYPTO_BOGUS;
+	}
+	result = ldns_verify_rrsig_evp_raw(sig, siglen, rrset, evp_key, NULL);
+	EVP_PKEY_free(evp_key);
+	return result;
+}
+#endif /* USE_ML_DSA */
+
 #ifdef USE_ECDSA
 EVP_PKEY*
 ldns_ecdsa2pkey_raw(const unsigned char* key, size_t keylen, uint8_t algo)
@@ -2083,6 +2115,12 @@ ldns_verify_rrsig_buffers_raw(unsigned char* sig, size_t siglen,
 			key, keylen);
 		break;
 #endif
+#ifdef USE_ML_DSA
+	case LDNS_MLDSA44:
+		return ldns_verify_rrsig_mldsa44_raw(sig, siglen, verify_buf,
+			key, keylen);
+		break;
+#endif
 	case LDNS_RSAMD5:
 		return ldns_verify_rrsig_rsamd5_raw(sig,
 									 siglen,
@@ -2188,6 +2226,9 @@ ldns_rrsig2rawsig_buffer(ldns_buffer* rawsig_buf, const ldns_rr* rrsig)
 #endif
 #ifdef USE_ED448
 	case LDNS_ED448:
+#endif
+#ifdef USE_ML_DSA
+	case LDNS_MLDSA44:
 #endif
 		if (ldns_rr_rdf(rrsig, 8) == NULL) {
 			return LDNS_STATUS_MISSING_RDATA_FIELDS_RRSIG;
@@ -2612,7 +2653,7 @@ ldns_verify_rrsig_evp_raw(const unsigned char *sig, size_t siglen,
 	if(!ctx)
 		return LDNS_STATUS_MEM_ERR;
 	
-#if defined(USE_ED25519) || defined(USE_ED448)
+#if defined(USE_ED25519) || defined(USE_ED448) || defined(USE_ML_DSA)
 	if(!digest_type) {
 		res = EVP_DigestVerifyInit(ctx, NULL, digest_type, NULL, key);
 		if(res == 1) {

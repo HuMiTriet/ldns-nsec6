@@ -71,6 +71,10 @@ suitable_hash(ldns_signing_algorithm algorithm)
 	case LDNS_SIGN_ED448:
 		return LDNS_SHA256;
 #endif
+#ifdef USE_ML_DSA
+	case LDNS_SIGN_MLDSA44:
+		return LDNS_SHA256;
+#endif
 	default: break;
 	}
 	return LDNS_SHA1;

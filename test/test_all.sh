@@ -51,6 +51,8 @@ grep -q '^#define HAVE_SSL ' ../ldns/config.h || (
 	$TPKG -a ../.. fake 20-sign-zone.tpkg
 	$TPKG -a ../.. fake 25-ZONEMD.tpkg
 )
+grep -q '^#define USE_ML_DSA ' ../ldns/config.h || \
+	$TPKG -a ../.. fake 22-ml-dsa.tpkg
 
 failed=0
 for tests in *.tpkg

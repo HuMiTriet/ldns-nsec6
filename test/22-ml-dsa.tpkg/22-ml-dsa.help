@@ -1,0 +1,27 @@
+Tests DNSSEC algorithm 18, MLDSA44 (ML-DSA-44, FIPS 204), as specified in
+draft-westerbaan-dnssec-mldsa. Needs ldns configured with ML-DSA support
+(OpenSSL >= 3.5); test_all.sh skips it otherwise.
+
+- Kexample.com.+018+59829.{key,private}, draft.ds: the example key, DNSKEY
+  and DS from section 6 of draft-westerbaan-dnssec-mldsa-03, verbatim (the
+  private key file is format v1.3, seed 00 01 .. 1f). The draft's RRSIG
+  over the MX RRset is verified in 12-unit-tests-dnssec.
+
+- Kexample.+018+39938 (KSK) and Kexample.+018+21585 (ZSK) are fixed keys.
+  Their .private files hold the 32 octet FIPS 204 seed. The public keys in
+  the .key files were checked against OpenSSL independently:
+    openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:<seed in hex>
+  gives the same 1312 octet public key.
+- fixture.signed is example.zone signed with those keys, valid from
+  20260101000000 to 20371231000000. It is verified with a pinned time (-t),
+  so the test does not depend on the current date. Its RRSIGs were also
+  checked independently with "openssl pkeyutl -verify -rawin" over the
+  RFC 4034 signed data.
+
+The test checks:
+ 0. the draft key gives exactly the draft's DNSKEY and DS,
+ 1. the fixed keys load and give the same DNSKEY (seed round-trip),
+ 2. ldns-keygen output (file name, algorithm, key size, read-zone round-trip),
+ 3. signing with fresh keys and verifying the result,
+ 4. verifying the pre-signed fixture,
+ 5. that changed data, a changed signature and a truncated signature fail.

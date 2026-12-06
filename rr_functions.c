@@ -333,6 +333,10 @@ ldns_rr_dnskey_key_size_raw(const unsigned char* keydata,
 	case LDNS_SIGN_ED448:
 		return 456;
 #endif
+#ifdef USE_ML_DSA
+	case LDNS_SIGN_MLDSA44:
+		return LDNS_MLDSA44_PUBKEY_SIZE * 8; 
+#endif
 	case LDNS_SIGN_HMACMD5:
 		return len;
 	default:

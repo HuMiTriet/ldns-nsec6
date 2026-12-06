@@ -203,6 +203,14 @@ ldns_sign_public_buffer(ldns_buffer *sign_buf, ldns_key *current_key)
 				   NULL);
                 break;
 #endif
+#ifdef USE_ML_DSA
+	case LDNS_SIGN_MLDSA44:
+		b64rdf = ldns_sign_public_evp(
+				   sign_buf,
+				   ldns_key_evp_key(current_key),
+				   NULL);
+		break;
+#endif
 	case LDNS_SIGN_RSAMD5:
 		b64rdf = ldns_sign_public_evp(
 				   sign_buf,
@@ -471,6 +479,11 @@ ldns_sign_public_evp(ldns_buffer *to_sign,
 		md_type = NULL;
 	} else
 #endif
+#ifdef USE_ML_DSA
+	if(key && EVP_PKEY_is_a(key, "ML-DSA-44")) {
+		md_type = NULL;
+	} else
+#endif
 	if(!md_type) {
 		/* unknown message digest */
 		ldns_buffer_free(b64sig);
@@ -488,7 +501,7 @@ ldns_sign_public_evp(ldns_buffer *to_sign,
 		return NULL;
 	}
 
-#if defined(USE_ED25519) || defined(USE_ED448)
+#if defined(USE_ED25519) || defined(USE_ED448) || defined(USE_ML_DSA)
 	if(md_type == NULL) {
 		/* for these methods we must use the one-shot DigestSign */
 		r = EVP_DigestSignInit(ctx, NULL, md_type, NULL, key);

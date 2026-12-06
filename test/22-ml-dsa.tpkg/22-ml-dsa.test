@@ -1,0 +1,153 @@
+# #-- 22-ml-dsa.test --#
+# source the master var file when it's there
+[ -f ../.tpkg.var.master ] && source ../.tpkg.var.master
+# use .tpkg.var.test for in test variable passing
+[ -f .tpkg.var.test ] && source .tpkg.var.test
+PATH=$PATH:/usr/sbin:/sbin:/usr/local/bin:/usr/local/sbin:.
+
+LIB=../../lib/
+export LD_LIBRARY_PATH=$LIB:$LD_LIBRARY_PATH
+
+KEYGEN=../../examples/ldns-keygen
+SIGNZONE=../../examples/ldns-signzone
+VERIFYZONE=../../examples/ldns-verify-zone
+READZONE=../../examples/ldns-read-zone
+KEY2DS=../../examples/ldns-key2ds
+
+FIXED_KSK=Kexample.+018+39938
+FIXED_ZSK=Kexample.+018+21585
+# the key from section 6 of draft-westerbaan-dnssec-mldsa-03
+DRAFT_KEY=Kexample.com.+018+59829
+# a time inside the validity period of fixture.signed
+CHECK_TIME=20270601000000
+
+result=0
+fail() {
+	echo "FAIL: $*"
+	result=1
+}
+
+# the public key (last rdata field) of the DNSKEY in a .key file
+pubkey() {
+	sed -e 's/;.*$//' "$1" | awk '{ print $NF }'
+}
+
+if ! grep -q '^#define USE_ML_DSA ' ../../ldns/config.h; then
+	echo "ML-DSA-44 is not compiled in, skipping"
+	exit 0
+fi
+for P in $KEYGEN $SIGNZONE $VERIFYZONE $READZONE $KEY2DS; do
+	[ -x $P ] || { echo "FAIL: $P not built"; exit 1; }
+done
+$KEYGEN -a list 2>&1 | grep -qw 'MLDSA44' \
+	|| fail "ldns-keygen does not list MLDSA44"
+
+#
+# 0. draft-westerbaan-dnssec-mldsa-03 section 6 (known answers from the
+#    draft): the private key file from the draft (format v1.3, seed
+#    00 01 .. 1f) must give exactly the draft's DNSKEY, and that DNSKEY
+#    the draft's DS. (The draft's RRSIG is checked in 12-unit-tests-dnssec.)
+#
+$SIGNZONE -o example.com. -f draft.signed draft.zone $DRAFT_KEY \
+	|| fail "signing with the draft key"
+grep -q -- "$(pubkey $DRAFT_KEY.key)" draft.signed \
+	|| fail "the draft private key does not give the draft DNSKEY"
+$VERIFYZONE draft.signed || fail "verifying the zone signed with the draft key"
+$KEY2DS -n -2 $DRAFT_KEY.key > draft.ds.out || fail "ldns-key2ds on the draft key"
+[ "`awk '{ print $1, $(NF-3), $(NF-2), $(NF-1), $NF }' draft.ds.out`" = \
+  "`awk '{ print $1, $(NF-3), $(NF-2), $(NF-1), $NF }' draft.ds`" ] || {
+	fail "DS differs from the draft"
+	cat draft.ds.out draft.ds
+}
+
+#
+# 1. fixed keys: the DNSKEY rebuilt from the seed in .private must be
+#    exactly the public key in the .key file (known answer)
+#
+$SIGNZONE -i 20260101000000 -e 20371231000000 -f fixed.signed \
+	example.zone $FIXED_KSK $FIXED_ZSK || fail "signing with the fixed keys"
+for K in $FIXED_KSK $FIXED_ZSK; do
+	grep -q -- "$(pubkey $K.key)" fixed.signed \
+		|| fail "$K: DNSKEY from the seed differs from $K.key"
+done
+$VERIFYZONE -t $CHECK_TIME fixed.signed \
+	|| fail "verifying the zone signed with the fixed keys"
+
+#
+# 2. key generation
+#
+KSK=`$KEYGEN -a MLDSA44 -k ml-dsa.test`
+[ $? -eq 0 ] || fail "ldns-keygen -a MLDSA44 -k"
+ZSK=`$KEYGEN -a ML-DSA-44 ml-dsa.test`
+[ $? -eq 0 ] || fail "ldns-keygen -a ML-DSA-44 (alias)"
+
+for K in $KSK $ZSK; do
+	case "$K" in
+	Kml-dsa.test.+018+*) ;;
+	*) fail "unexpected key file name: $K" ;;
+	esac
+	grep -q 'DNSKEY	25[67] 3 18 ' $K.key || fail "$K.key is not an algorithm 18 DNSKEY"
+	grep -q 'size = 10496b' $K.key || fail "$K.key is not 10496 bits"
+	grep -q '^Algorithm: 18 (MLDSA44)$' $K.private \
+		|| fail "$K.private has no MLDSA44 Algorithm line"
+	# the seed is 32 octets: 44 base64 characters
+	[ `awk '/^PrivateKey:/ { print length($2) }' $K.private` = 44 ] \
+		|| fail "$K.private does not hold a 32 octet seed"
+
+	cat $K.key > 1
+	$READZONE $K.key | tail -1 | sed -e "s/3600[	 ]*IN/IN/" > 2
+	diff 1 2 >/dev/null || {
+		fail "readzone on generated key $K differs"
+		diff 1 2
+	}
+done
+grep -q 'DNSKEY	257 3 18 ' $KSK.key || fail "KSK does not have flags 257"
+[ -f $KSK.ds ] && grep -q '	DS	[0-9]* 18 2 ' $KSK.ds \
+	|| fail "no SHA-256 DS for the KSK"
+
+#
+# 3. sign with the fresh keys, and verify
+#
+sed -e 's/^\$ORIGIN example\./$ORIGIN ml-dsa.test./' example.zone > fresh.zone
+$SIGNZONE -o ml-dsa.test. -f fresh.signed fresh.zone $KSK $ZSK \
+	|| fail "signing with the fresh keys"
+$VERIFYZONE fresh.signed || fail "verifying the zone signed with fresh keys"
+# NSEC3 too
+$SIGNZONE -n -o ml-dsa.test. -f fresh3.signed fresh.zone $KSK $ZSK \
+	|| fail "NSEC3 signing with the fresh keys"
+$VERIFYZONE fresh3.signed || fail "verifying the NSEC3 zone"
+
+#
+# 4. verify the pre-signed fixture (independent of the signer)
+#
+$VERIFYZONE -t $CHECK_TIME fixture.signed || fail "verifying fixture.signed"
+
+#
+# 5. bogus data and signatures must be rejected
+#
+sed -e 's/192\.0\.2\.2$/192.0.2.99/' fixture.signed > bad-data.signed
+cmp -s fixture.signed bad-data.signed && fail "could not change the data"
+$VERIFYZONE -t $CHECK_TIME bad-data.signed >/dev/null 2>&1 \
+	&& fail "changed data was not detected"
+
+# change one character in the middle of the www A RRSIG signature
+awk '!done && $1 == "www.example." && $4 == "RRSIG" && $5 == "A" {
+	s = $NF; c = substr(s, 100, 1); r = (c == "A") ? "B" : "A";
+	$NF = substr(s, 1, 99) r substr(s, 101); done = 1 } { print }' \
+	OFS='	' fixture.signed > bad-sig.signed
+cmp -s fixture.signed bad-sig.signed && fail "could not change the signature"
+$VERIFYZONE -t $CHECK_TIME bad-sig.signed >/dev/null 2>&1 \
+	&& fail "changed signature was not detected"
+
+# drop the last 6 octets (8 base64 characters) of the signature
+awk '!done && $1 == "www.example." && $4 == "RRSIG" && $5 == "A" {
+	$NF = substr($NF, 1, length($NF) - 8); done = 1 } { print }' \
+	OFS='	' fixture.signed > short-sig.signed
+cmp -s fixture.signed short-sig.signed && fail "could not shorten the signature"
+$VERIFYZONE -t $CHECK_TIME short-sig.signed >/dev/null 2>&1 \
+	&& fail "truncated signature was not detected"
+
+rm -f $KSK.* $ZSK.* 1 2 fresh.zone fixed.signed fresh.signed fresh3.signed \
+	bad-data.signed bad-sig.signed short-sig.signed draft.signed draft.ds.out
+echo "exit $result"
+exit $result

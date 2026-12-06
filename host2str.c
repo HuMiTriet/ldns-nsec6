@@ -34,6 +34,9 @@
 #ifdef USE_DSA
 #include <openssl/dsa.h>
 #endif
+#ifdef USE_ML_DSA
+#include <openssl/core_names.h>
+#endif
 #endif
 
 #ifndef INET_ADDRSTRLEN
@@ -65,6 +68,7 @@ ldns_lookup_table ldns_algorithms[] = {
         { LDNS_ECDSAP384SHA384, "ECDSAP384SHA384"},
 	{ LDNS_ED25519, "ED25519"},
 	{ LDNS_ED448, "ED448"},
+	{ LDNS_MLDSA44, "MLDSA44"},
         { LDNS_INDIRECT, "INDIRECT" },
         { LDNS_PRIVATEDNS, "PRIVATEDNS" },
         { LDNS_PRIVATEOID, "PRIVATEOID" },
@@ -2985,6 +2989,34 @@ ldns_ed448_key2buffer_str(ldns_buffer *output, EVP_PKEY *p)
 }
 #endif
 
+#if defined(HAVE_SSL) && defined(USE_ML_DSA)
+static ldns_status
+ldns_mldsa44_key2buffer_str(ldns_buffer *output, EVP_PKEY *p)
+{
+	unsigned char seed[LDNS_MLDSA44_SEED_SIZE];
+	size_t len = 0;
+	ldns_rdf *b64_seed;
+	ldns_status status;
+
+	if(!p || EVP_PKEY_get_octet_string_param(p,
+		OSSL_PKEY_PARAM_ML_DSA_SEED, seed, sizeof(seed), &len) != 1
+		|| len != LDNS_MLDSA44_SEED_SIZE) {
+		return LDNS_STATUS_ERR;
+	}
+
+	ldns_buffer_printf(output, "PrivateKey: ");
+	b64_seed = ldns_rdf_new_frm_data(LDNS_RDF_TYPE_B64, len, seed);
+	OPENSSL_cleanse(seed, sizeof(seed));
+	if(!b64_seed)
+		return LDNS_STATUS_MEM_ERR;
+	status = ldns_rdf2buffer_str(output, b64_seed);
+	OPENSSL_cleanse(ldns_rdf_data(b64_seed), ldns_rdf_size(b64_seed));
+	ldns_rdf_deep_free(b64_seed);
+	ldns_buffer_printf(output, "\n");
+	return status;
+}
+#endif
+
 #if defined(HAVE_SSL)
 /** print one b64 encoded bignum to a line in the keybuffer */
 static int
@@ -3238,6 +3270,17 @@ ldns_key2buffer_str(ldns_buffer *output, const ldns_key *k)
 					k->_key.key);
 				break;
 #endif /* USE_ED448 */
+#ifdef USE_ML_DSA
+			case LDNS_SIGN_MLDSA44:
+				ldns_buffer_printf(output, "Private-key-format: v1.2\n");
+				ldns_buffer_printf(output, "Algorithm: %d (", ldns_key_algorithm(k));
+				status=ldns_algorithm2buffer_str(output, (ldns_algorithm)ldns_key_algorithm(k));
+				ldns_buffer_printf(output, ")\n");
+				if (status) break;
+				status = ldns_mldsa44_key2buffer_str(output,
+					k->_key.key);
+				break;
+#endif /* USE_ML_DSA */
 			case LDNS_SIGN_HMACMD5:
 				/* there's not much of a format defined for TSIG */
 				/* It's just a binary blob, Same for all algorithms */

@@ -337,6 +337,9 @@ main(int argc, char *argv[])
 #ifdef USE_ED448
 	case LDNS_SIGN_ED448:
 #endif
+#ifdef USE_ML_DSA
+	case LDNS_SIGN_MLDSA44:
+#endif
 	case LDNS_SIGN_RSASHA256:
 	case LDNS_SIGN_RSASHA512:
 		ds = ldns_key_rr2ds(pubkey, LDNS_SHA256);

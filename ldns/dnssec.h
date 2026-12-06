@@ -40,6 +40,12 @@ extern "C" {
 
 #define LDNS_MAX_KEYLEN		2048
 #define LDNS_DNSSEC_KEYPROTO	3
+
+/** ML-DSA-44 (FIPS 204) sizes, in octets */
+#define LDNS_MLDSA44_PUBKEY_SIZE	1312
+#define LDNS_MLDSA44_SIG_SIZE		2420
+/** the private key is stored as the 32 octet seed (xi) of FIPS 204 */
+#define LDNS_MLDSA44_SEED_SIZE	32
 /* default time before sigs expire */
 #define LDNS_DEFAULT_EXP_TIME	2419200 /* 4 weeks */
 
@@ -190,6 +196,19 @@ EVP_PKEY* ldns_ed255192pkey_raw(const unsigned char* key, size_t keylen);
  * \return the key or NULL on error.
  */
 EVP_PKEY* ldns_ed4482pkey_raw(const unsigned char* key, size_t keylen);
+
+/**
+ * Converts a holding buffer with key material to EVP PKEY in openssl.
+ * The key material is the raw FIPS 204 ML-DSA-44 public key, as found in
+ * the public key field of a DNSKEY record of algorithm 18 (MLDSA44, see
+ * draft-westerbaan-dnssec-mldsa).
+ * Only available if ldns was compiled with ML-DSA (needs OpenSSL 3.5 or
+ * later).
+ * \param[in] key data to convert
+ * \param[in] keylen length of the key data
+ * \return the key or NULL on error.
+ */
+EVP_PKEY* ldns_mldsa442pkey_raw(const unsigned char* key, size_t keylen);
 
 #endif /* LDNS_BUILD_CONFIG_HAVE_SSL */
 

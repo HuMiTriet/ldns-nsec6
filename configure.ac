@@ -613,6 +613,28 @@ case "$enable_ed448" in
       ;;
 esac
 
+AC_ARG_ENABLE(ml-dsa, AS_HELP_STRING([--disable-ml-dsa],[Disable ML-DSA-44 (algorithm 18, MLDSA44) support, or use --enable-ml-dsa to require it. Needs OpenSSL >= 3.5. Default is detect]))
+case "$enable_ml_dsa" in
+    no)
+      AC_SUBST(ldns_build_config_use_ml_dsa, 0)
+      ;;
+    *) dnl default
+      AC_CHECK_DECLS([NID_ML_DSA_44, OSSL_PKEY_PARAM_ML_DSA_SEED], [], [], [AC_INCLUDES_DEFAULT
+#include <openssl/evp.h>
+#include <openssl/core_names.h>
+      ])
+      if test "x$ac_cv_have_decl_NID_ML_DSA_44" = "xyes" && test "x$ac_cv_have_decl_OSSL_PKEY_PARAM_ML_DSA_SEED" = "xyes"; then
+        AC_DEFINE_UNQUOTED([USE_ML_DSA], [1], [Define this to enable ML-DSA-44 (algorithm 18) support.])
+        AC_SUBST(ldns_build_config_use_ml_dsa, 1)
+      else
+        if test "x$enable_ml_dsa" = "xyes"; then
+          AC_MSG_ERROR([OpenSSL does not support ML-DSA-44 (OpenSSL >= 3.5 is needed) and you used --enable-ml-dsa.])
+        fi
+        AC_SUBST(ldns_build_config_use_ml_dsa, 0)
+      fi
+      ;;
+esac
+
 AC_ARG_ENABLE(dane, AS_HELP_STRING([--disable-dane],[Disable DANE support]))
 AC_ARG_ENABLE(dane-verify, AS_HELP_STRING([--disable-dane-verify],[Disable DANE verify support]))
 AC_ARG_ENABLE(dane-ta-usage, AS_HELP_STRING([--disable-dane-ta-usage],[Disable DANE-TA usage type support]))

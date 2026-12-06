@@ -212,3 +212,4 @@
 /wire2host.o
 /zone.lo
 /zone.o
+/compile_commands.json

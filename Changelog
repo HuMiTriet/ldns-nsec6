@@ -1,3 +1,10 @@
+1.9.3	2026-??-??
+	* Support for DNSSEC algorithm 18, MLDSA44 (ML-DSA-44, FIPS 204, as
+	  in draft-westerbaan-dnssec-mldsa): key generation, signing and
+	  verification. Needs OpenSSL >= 3.5. Detected by default; use
+	  --enable-ml-dsa to require it or --disable-ml-dsa to leave it out.
+	  Private keys are stored as their 32 octet seed.
+
 1.9.2	2026-06-10
 	* Fix to set VERSION_INFO to create .so.3 instead of .so.11 which will
 	  be reserved for a future 1.10.0 release
