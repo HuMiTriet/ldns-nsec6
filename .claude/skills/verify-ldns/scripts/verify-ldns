@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Drives the in-tree ldns command line tools and records evidence. See ../SKILL.md.
+set -u
+
+REPO=$(cd "$(dirname "$0")/../../../.." && pwd)
+TMP=${TMPDIR:-/tmp}
+ROOT=${VERIFY_LDNS_ROOT:-${TMP%/}/verify-ldns}
+ROOT=${ROOT%/}
+FIXTURES="$REPO/test/22-ml-dsa.tpkg"
+TOOLS="ldns-keygen ldns-signzone ldns-verify-zone ldns-read-zone ldns-nsec3-hash ldns-key2ds ldns-version"
+
+die() {
+	echo "verify-ldns: $*" >&2
+	exit 2
+}
+
+run_dirs() {
+	[ -n "${1:-}" ] || die "missing run id"
+	case "$1" in */* | .*) die "bad run id: $1" ;; esac
+	WORK="$ROOT/work/$1"
+	EVIDENCE="$ROOT/evidence/$1"
+}
+
+case "${1:-}" in
+build)
+	[ -f "$REPO/Makefile" ] || die "not configured: see Launch in SKILL.md"
+	cd "$REPO" && make -j"$(getconf _NPROCESSORS_ONLN)" lib examples drill
+	;;
+
+doctor)
+	failed=0
+	check() {
+		if [ "$1" = ok ]; then echo "ok    $2"; else echo "FAIL  $2"; failed=1; fi
+	}
+	echo "repo      $REPO"
+	echo "revision  $(git -C "$REPO" rev-parse --abbrev-ref HEAD) $(git -C "$REPO" rev-parse --short HEAD), $(git -C "$REPO" status --porcelain | wc -l | tr -d ' ') changed paths"
+	echo "evidence  $ROOT/evidence"
+	if [ ! -f "$REPO/Makefile" ]; then
+		check fail "configured (no Makefile: see Launch in SKILL.md)"
+		exit 1
+	fi
+	grep -q '^#define HAVE_SSL ' "$REPO/ldns/config.h" && check ok "OpenSSL compiled in" || check fail "OpenSSL compiled in"
+	grep -q '^#define USE_ML_DSA ' "$REPO/ldns/config.h" && check ok "ML-DSA-44 compiled in" || check fail "ML-DSA-44 compiled in"
+	stale=$(cd "$REPO" && make -n lib examples drill 2>/dev/null | grep -c -- '--mode=')
+	[ "$stale" = 0 ] && check ok "build is up to date" || check fail "build is up to date ($stale libtool steps pending: run verify-ldns build)"
+	for tool in $TOOLS; do
+		[ -x "$REPO/examples/$tool" ] && check ok "examples/$tool" || check fail "examples/$tool missing"
+	done
+	[ -x "$REPO/drill/drill" ] && check ok "drill/drill" || check fail "drill/drill missing"
+	version=$("$REPO/examples/ldns-version" 2>&1) && check ok "in-tree ldns-version runs: $version" || check fail "in-tree ldns-version runs: $version"
+	for tool in ldns-signzone ldns-verify-zone drill; do
+		found=$(command -v "$tool")
+		[ -n "$found" ] && echo "note  plain PATH has $found; use verify-ldns run, which puts the in-tree tools first"
+	done
+	exit $failed
+	;;
+
+new-run)
+	feature=${2:-}
+	[ -n "$feature" ] || die "usage: verify-ldns new-run <feature-id>"
+	id="$(date +%Y%m%d-%H%M%S)-$feature-$$"
+	run_dirs "$id"
+	mkdir -p "$WORK" "$EVIDENCE" || die "cannot create $WORK or $EVIDENCE"
+	cp "$FIXTURES/example.zone" "$FIXTURES"/Kexample.+018+39938.* \
+		"$FIXTURES"/Kexample.+018+21585.* "$WORK/" || die "cannot copy fixtures"
+	{
+		echo "feature:  $feature"
+		echo "started:  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+		echo "revision: $(git -C "$REPO" rev-parse --abbrev-ref HEAD) $(git -C "$REPO" rev-parse HEAD)"
+		echo "changed:  $(git -C "$REPO" status --porcelain | tr '\n' ' ')"
+		echo "ldns:     $("$REPO/examples/ldns-version" 2>&1)"
+		echo
+	} > "$EVIDENCE/transcript.txt"
+	echo "$id"
+	;;
+
+run)
+	run_dirs "${2:-}"
+	shift 2
+	[ "${1:-}" = -- ] && shift
+	[ $# -gt 0 ] || die "usage: verify-ldns run <run-id> -- <command> [args]"
+	[ -d "$WORK" ] || die "no such run: $WORK"
+	export PATH="$REPO/examples:$REPO/drill:$PATH"
+	out=$(mktemp) err=$(mktemp)
+	(cd "$WORK" && "$@") > "$out" 2> "$err"
+	status=$?
+	cat "$out"
+	cat "$err" >&2
+	quote="'"
+	escaped_quote="'\\''"
+	{
+		printf '$'
+		for arg in "$@"; do
+			case "$arg" in
+			'' | *[!A-Za-z0-9_./:+=,@%-]*) printf " '%s'" "${arg//$quote/$escaped_quote}" ;;
+			*) printf ' %s' "$arg" ;;
+			esac
+		done
+		printf '\n# resolved: %s\n' "$(command -v "$1")"
+		cat "$out"
+		[ -n "$(tail -c 1 "$out")" ] && echo
+		[ -s "$err" ] && { echo "# stderr:"; cat "$err"; }
+		[ -n "$(tail -c 1 "$err")" ] && echo
+		echo "# exit $status"
+		echo
+	} >> "$EVIDENCE/transcript.txt"
+	rm -f "$out" "$err"
+	exit $status
+	;;
+
+save)
+	run_dirs "${2:-}"
+	shift 2
+	[ $# -gt 0 ] || die "usage: verify-ldns save <run-id> <file> [file]"
+	for file in "$@"; do
+		case "$file" in *.private) die "refusing to save private key $file" ;; esac
+		cp "$WORK/$file" "$EVIDENCE/" || exit 1
+		echo "# saved $file" >> "$EVIDENCE/transcript.txt"
+	done
+	;;
+
+cleanup)
+	run_dirs "${2:-}"
+	[ -d "$WORK" ] && rm -rf "$WORK"
+	echo "removed $WORK"
+	echo "kept    $EVIDENCE"
+	;;
+
+*)
+	echo "usage: verify-ldns build | doctor | new-run <feature-id> | run <run-id> -- <command> [args] | save <run-id> <file>... | cleanup <run-id>" >&2
+	exit 2
+	;;
+esac
