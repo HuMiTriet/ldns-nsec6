@@ -858,6 +858,10 @@ AC_HEADER_STDBOOL
 #AC_CHECK_HEADERS([getopt.h fcntl.h stdlib.h string.h strings.h unistd.h])
 # do the very minimum - we can always extend this
 AC_CHECK_HEADERS([getopt.h stdarg.h openssl/ssl.h netinet/in.h time.h arpa/inet.h netdb.h],,, [AC_INCLUDES_DEFAULT])
+AC_CHECK_HEADERS([pthread.h],
+	[AC_SEARCH_LIBS([pthread_create], [pthread],
+		[AC_DEFINE([HAVE_PTHREAD], [1], [Define to 1 if POSIX threads can be used.])])],,
+	[AC_INCLUDES_DEFAULT])
 AC_CHECK_HEADERS(sys/param.h sys/mount.h,,,
 [AC_INCLUDES_DEFAULT
   [
