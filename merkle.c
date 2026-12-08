@@ -58,12 +58,6 @@ ldns_merkle_create(const hash_func_t hash_func, const size_t leaf_count)
 
 
 void
-ldns_merkle_build(ldns_merkle_t *merkle, const uint8_t *leaf_inputs)
-{
-}
-
-
-void
 ldns_merkle_free(ldns_merkle_t *merkle)
 {
 	if (!merkle) {
@@ -71,3 +65,57 @@ ldns_merkle_free(ldns_merkle_t *merkle)
 	}
 	LDNS_FREE(merkle->nodes);
 }
+
+
+#ifdef HAVE_SSL
+static void *
+merkle_shake128_new(ATTR_UNUSED(void *user_data))
+{
+	EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+
+	if (ctx && !EVP_DigestInit_ex(ctx, EVP_shake128(), NULL)) {
+		EVP_MD_CTX_free(ctx);
+		return NULL;
+	}
+	return ctx;
+}
+
+static void
+merkle_shake128_free(void *state)
+{
+	EVP_MD_CTX_free(state);
+}
+
+static int
+merkle_shake128_init(void *state, ATTR_UNUSED(void *user_data))
+{
+	return EVP_DigestInit_ex(state, NULL, NULL);
+}
+
+static int
+merkle_shake128_update(void *state, const unsigned char *data, size_t len)
+{
+	return EVP_DigestUpdate(state, data, len);
+}
+
+static int
+merkle_shake128_final(void *state, unsigned char *out, size_t out_len)
+{
+	return EVP_DigestFinalXOF(state, out, out_len);
+}
+
+hash_func_t
+ldns_merkle_shake128(size_t digest_size)
+{
+	hash_func_t hash_func;
+
+	hash_func.digest_size = digest_size;
+	hash_func.state_new = merkle_shake128_new;
+	hash_func.state_free = merkle_shake128_free;
+	hash_func.init = merkle_shake128_init;
+	hash_func.update = merkle_shake128_update;
+	hash_func.final = merkle_shake128_final;
+	hash_func.user_data = NULL;
+	return hash_func;
+}
+#endif /* HAVE_SSL */

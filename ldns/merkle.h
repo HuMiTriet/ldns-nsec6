@@ -50,6 +50,9 @@ struct ldns_merkle_t {
 ldns_merkle_t *ldns_merkle_create(
 	const hash_func_t hash_func, const size_t leaf_count);
 
+
+uint8_t *ldns_merkle_build(ldns_merkle_t *merkle, size_t threads);
+
 ldns_status ldns_merkle_get_poi(
 	const ldns_merkle_t *merkle, const size_t i, uint8_t *poi);
 
