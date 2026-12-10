@@ -173,6 +173,8 @@
 /ltmain.sh
 /m4/lt*.m4
 /m4/libtool.m4
+/merkle.lo
+/merkle.o
 /missing
 /net.lo
 /net.o

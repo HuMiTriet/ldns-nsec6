@@ -122,6 +122,7 @@ Or you can just use the menu above to browse through the API docs.
 #include <ldns/dnssec_zone.h>
 #include <ldns/radix.h>
 #include <ldns/rbtree.h>
+#include <ldns/merkle.h>
 #include <ldns/sha1.h>
 #include <ldns/sha2.h>
 
