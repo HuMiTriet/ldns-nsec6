@@ -2,8 +2,6 @@
 #include <ldns/merkle.h>
 
 
-#define MIN_NODES_PER_THREAD 256
-
 /* x must be nonzero */
 static inline unsigned
 floor_log2(size_t x)
@@ -51,33 +49,75 @@ ldns_merkle_create(const hash_func_t hash_func, const size_t leaf_count)
 
 
 ldns_status
-ldns_merkle_build(ldns_merkle_t *merkle, const uint8_t *const *data,
+ldns_merkle_build(ldns_merkle_t *merkle, const uint8_t *const *const data,
 	const size_t *const data_len, const size_t threads)
 
 {
 	const hash_func_t *hash_func = &merkle->hash_func;
+	size_t size = hash_func->digest_size;
+	int ctx_failed = 0;
+	ldns_status status = LDNS_STATUS_OK;
 
+#pragma omp parallel num_threads(threads > 0 ? threads : 1)
+	{
+		void *ctx = hash_func->ctx_new(hash_func->ancillary);
 
-	// Computing the leaf digests which is fully parallelizable.
-#pragma omp parallel for num_threads(threads)
-	void *ctx = hash_func->ctx_new(hash_func->ancillary);
-	for (size_t i = 0; i < merkle->leaf_count; ++i) {
-		hash_func->init(ctx, hash_func->ancillary);
-		hash_func->update(ctx, &MERKLE_LEAF_PREFIX, 1);
-		hash_func->update(ctx, data[i], data_len[i]);
-
-		size_t out_len = 0;
-		hash_func->final(ctx,
-			merkle->nodes +
-				(merkle->leaf_count - 1 + i) *
-					hash_func->digest_size,
-			out_len);
+		if (!ctx) {
+#pragma omp atomic write
+			ctx_failed = 1;
+		}
+#pragma omp barrier
+		if (!ctx_failed) {
+			// handle the leaves first
+#pragma omp for schedule(static)
+			for (size_t i = 0; i < merkle->leaf_count; ++i) {
+				if (!hash_func->init(
+					    ctx, hash_func->ancillary) ||
+					!hash_func->update(
+						ctx, &MERKLE_LEAF_PREFIX, 1) ||
+					!hash_func->update(
+						ctx, data[i], data_len[i]) ||
+					!hash_func->final(ctx,
+						merkle->nodes +
+							(merkle->leaf_count -
+								1 + i) *
+								size,
+						size)) {
+#pragma omp atomic write
+					status = LDNS_STATUS_ERR;
+				}
+			}
+			for (size_t width = merkle->leaf_count / 2; width > 0;
+				width /= 2) {
+#pragma omp for schedule(static)
+				for (size_t i = width - 1; i < 2 * width - 1;
+					++i) {
+					if (!hash_func->init(ctx,
+						    hash_func->ancillary) ||
+						!hash_func->update(ctx,
+							&MERKLE_NODE_PREFIX,
+							1) ||
+						!hash_func->update(ctx,
+							merkle->nodes +
+								(2 * i + 1) *
+									size,
+							2 * size) ||
+						!hash_func->final(ctx,
+							merkle->nodes +
+								i * size,
+							size)) {
+#pragma omp atomic write
+						status = LDNS_STATUS_ERR;
+					}
+				}
+			}
+		}
+		if (ctx) {
+			hash_func->ctx_free(ctx);
+		}
 	}
 
-	hash_func->ctx_free(&ctx);
-
-
-	return LDNS_STATUS_OK;
+	return ctx_failed ? LDNS_STATUS_ERR : status;
 }
 
 void

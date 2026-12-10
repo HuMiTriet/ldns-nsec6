@@ -20,8 +20,8 @@ extern "C" {
 #endif
 
 
-const uint8_t MERKLE_LEAF_PREFIX = 0x00;
-const uint8_t MERKLE_NODE_PREFIX = 0x01;
+static const uint8_t MERKLE_LEAF_PREFIX = 0x00;
+static const uint8_t MERKLE_NODE_PREFIX = 0x01;
 
 typedef struct hash_func_t hash_func_t;
 
@@ -52,8 +52,9 @@ ldns_merkle_t *ldns_merkle_create(
 	const hash_func_t hash_func, const size_t leaf_count);
 
 
-ldns_status ldns_merkle_build(ldns_merkle_t *merkle, const uint8_t *const *data,
-	const size_t *const data_len, const size_t threads);
+ldns_status ldns_merkle_build(ldns_merkle_t *merkle,
+	const uint8_t *const *const data, const size_t *const data_len,
+	const size_t threads);
 
 ldns_status ldns_merkle_get_poi(
 	const ldns_merkle_t *merkle, const size_t i, uint8_t *poi);
