@@ -19,23 +19,24 @@
 extern "C" {
 #endif
 
-#define LDNS_MERKLE_LEAF_PREFIX 0x00
-#define LDNS_MERKLE_NODE_PREFIX 0x01
+
+const uint8_t MERKLE_LEAF_PREFIX = 0x00;
+const uint8_t MERKLE_NODE_PREFIX = 0x01;
 
 typedef struct hash_func_t hash_func_t;
 
-/* state_new runs once per thread; user_data is shared by every thread */
+/* ctx_new runs once per thread; ancillary is shared by every thread */
 struct hash_func_t {
 	size_t digest_size;
 
-	void *(*state_new)(void *user_data);
-	void (*state_free)(void *state);
+	void *(*ctx_new)(void *ancillary);
+	void (*ctx_free)(void *ctx);
 
-	int (*init)(void *state, void *user_data);
-	int (*update)(void *state, const unsigned char *data, size_t len);
-	int (*final)(void *state, unsigned char *out, size_t out_len);
+	int (*init)(void *ctx, void *ancillary);
+	int (*update)(void *ctx, const uint8_t *data, size_t len);
+	int (*final)(void *ctx, uint8_t *out, size_t out_len);
 
-	void *user_data;
+	void *ancillary;
 };
 
 typedef struct ldns_merkle_t ldns_merkle_t;
@@ -51,7 +52,8 @@ ldns_merkle_t *ldns_merkle_create(
 	const hash_func_t hash_func, const size_t leaf_count);
 
 
-uint8_t *ldns_merkle_build(ldns_merkle_t *merkle, size_t threads);
+ldns_status ldns_merkle_build(ldns_merkle_t *merkle, const uint8_t *const *data,
+	const size_t *const data_len, const size_t threads);
 
 ldns_status ldns_merkle_get_poi(
 	const ldns_merkle_t *merkle, const size_t i, uint8_t *poi);
