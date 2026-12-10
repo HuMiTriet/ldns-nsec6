@@ -56,8 +56,8 @@ ldns_status ldns_merkle_build(ldns_merkle_t *merkle,
 	const uint8_t *const *const data, const size_t *const data_len,
 	const size_t threads);
 
-ldns_status ldns_merkle_get_poi(
-	const ldns_merkle_t *merkle, const size_t i, uint8_t *poi);
+ldns_status ldns_merkle_get_proof(
+	const ldns_merkle_t *merkle, const size_t leaf_idx, uint8_t *proof);
 
 void ldns_merkle_free(ldns_merkle_t *merkle);
 

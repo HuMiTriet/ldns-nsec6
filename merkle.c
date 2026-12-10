@@ -120,6 +120,25 @@ ldns_merkle_build(ldns_merkle_t *merkle, const uint8_t *const *const data,
 	return ctx_failed ? LDNS_STATUS_ERR : status;
 }
 
+ldns_status
+ldns_merkle_get_proof(
+	const ldns_merkle_t *merkle, const size_t leaf_idx, uint8_t *proof)
+{
+	size_t size = merkle->hash_func.digest_size;
+
+	if (leaf_idx >= merkle->leaf_count) {
+		return LDNS_STATUS_ERR;
+	}
+	for (size_t i = merkle->leaf_count - 1 + leaf_idx; i > 0;
+		i = (i - 1) / 2) {
+		size_t sibling = i % 2 ? i + 1 : i - 1;
+
+		memcpy(proof, merkle->nodes + sibling * size, size);
+		proof += size;
+	}
+	return LDNS_STATUS_OK;
+}
+
 void
 ldns_merkle_free(ldns_merkle_t *merkle)
 {
